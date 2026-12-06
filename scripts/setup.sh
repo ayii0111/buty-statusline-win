@@ -28,6 +28,11 @@ command -v jq >/dev/null 2>&1 || { echo "x jq not found" >&2; exit 1; }
 squote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # jq 寫回 settings.json：Windows 版 jq 輸出 CRLF，去掉 CR
+wait_refresh() {  # 本工具的 refresh-all.sh 正在背景改 settings.json 時先等它結束（最多 60 秒）
+  local i=0
+  while [ -d "$CLAUDE_DIR/coralline/refresh-all.lock" ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+}
+
 jq_settings() {
   local tmp
   tmp=$(mktemp)
@@ -56,6 +61,7 @@ do_install() {
     echo "  + config added: $CONF"
   fi
 
+  wait_refresh
   [ -f "$SETTINGS" ] || printf '{}\n' > "$SETTINGS"
   cp "$SETTINGS" "$SETTINGS.bak-$NAME"
   local prev new_cmd block_run tmp
@@ -109,6 +115,7 @@ WRAPPER_HEAD
 }
 
 do_uninstall() {
+  wait_refresh
   local prev="" drop=0 tmp
   [ -f "$SETTINGS" ] && prev=$(jq -r '.statusLine.command // empty' "$SETTINGS" | tr -d '\r')
   case "$prev" in
@@ -132,6 +139,16 @@ do_uninstall() {
     cp "$SETTINGS" "$SETTINGS.bak-$NAME"
     jq_settings 'del(.statusLine)'
     echo "  - statusLine removed from settings.json"
+  elif [[ $prev == *statusline-wrapper.sh* ]] && [ -f "$WRAPPER" ]; then
+    # 入口檔還有其他工具：refreshInterval 0 是本工具的事件驅動設定，交還出去。
+    # model-call 的讀秒與閃爍要每秒刷新（它自己安裝時的值）；其他工具則回到 Claude Code 的預設
+    cp "$SETTINGS" "$SETTINGS.bak-$NAME"
+    if grep -q 'statusline-model-call/' "$WRAPPER"; then
+      jq_settings '.statusLine.refreshInterval = 1'
+      echo "  = statusLine.refreshInterval set back to 1 for model-call"
+    else
+      jq_settings 'del(.statusLine.refreshInterval)'
+    fi
   fi
   rm -rf "$CLAUDE_DIR/coralline"
   echo "  - deleted: $CLAUDE_DIR/coralline/"

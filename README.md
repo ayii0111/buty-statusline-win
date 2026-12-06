@@ -41,6 +41,8 @@ irm https://raw.githubusercontent.com/ayii0111/buty-statusline-win/main/uninstal
 | `scripts/setup.sh`（Git Bash） | 同步程式；`~/.claude/coralline.conf` 不存在才放入；接上 `statusLine`（`refreshInterval: 0`），原 `settings.json` 備份為 `settings.json.bak-buty-statusline` |
 | 工作排程器 `buty-statusline-wake-redraw` | 解鎖、從睡眠喚醒時執行 `refresh-all.sh`，讓所有 session 重繪（以 `wscript` 隱藏視窗執行 Git Bash，不需系統管理員權限） |
 
+可以和 [model-call-statusline-win](https://github.com/ayii0111/model-call-statusline-win) 同時安裝（順序不限）：共用統一入口，coralline 在第一列；`refreshInterval` 由本工具設為 0，移除本工具時若 model-call 還在會改回 1；兩邊的安裝與移除都會等 `refresh-all.sh` 改完 `settings.json` 再動手。詳見 model-call-statusline-win 的說明。
+
 `statusLine` 依現況接上：沒人用就直接指向 coralline；已有其他指令就建立統一入口 `~/.claude/statusline-wrapper.sh`，本工具在第一列、原指令在下。移除時只拿掉本工具那一列。設定檔 `~/.claude/coralline.conf` 是你的，移除時保留。
 
 ## 與 macOS 版的差異
