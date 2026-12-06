@@ -1,0 +1,91 @@
+name: Test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]   # Windows PowerShell 5.1 and PowerShell 7
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse all scripts
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem -Recurse -Filter *.ps1) {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+            foreach ($e in $errs) { Write-Host "$($f.Name): $e"; $bad++ }
+          }
+          if ($bad) { throw "$bad parse error(s)" }
+          & "$env:ProgramFiles\Git\bin\bash.exe" -n coralline/statusline.sh scripts/setup.sh scripts/sync.sh scripts/refresh-all.sh
+          if ($LASTEXITCODE) { throw 'bash syntax error' }
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Validate the plugin
+        run: claude plugin validate .
+
+      - name: Install with irm | iex, render, refresh, uninstall
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bash = "$env:ProgramFiles\Git\bin\bash.exe"
+          $settings = "$HOME\.claude\settings.json"
+          Get-Content .\install.ps1 -Raw | Invoke-Expression
+          if (-not ((claude plugin list | Out-String) -match 'buty-statusline@buty-statusline-win')) { throw 'plugin not installed' }
+          foreach ($p in 'coralline\statusline.sh', 'coralline\refresh-all.sh', 'coralline\themes\nord.conf', 'coralline\bin\jq.exe', 'coralline.conf') {
+            if (-not (Test-Path "$HOME\.claude\$p")) { throw "missing $p" }
+          }
+          $s = Get-Content $settings -Raw | ConvertFrom-Json
+          Write-Host "statusLine: $($s.statusLine.command)"
+          if ($s.statusLine.command -notmatch 'coralline/statusline.sh') { throw 'statusLine not set' }
+          if ($s.statusLine.refreshInterval -ne 0) { throw 'refreshInterval is not 0' }
+          if (-not (Get-ScheduledTask -TaskName buty-statusline-wake-redraw -ErrorAction SilentlyContinue)) { throw 'task not registered' }
+
+          # render: run the statusLine command the way Claude Code does (Git Bash), with a sample payload
+          $json = '{"model":{"display_name":"Opus 5.5"},"cwd":"C:\\Users","workspace":{"current_dir":"C:\\Users"},"context_window":{"used_percentage":12}}'
+          $out = $json | & $bash -c $s.statusLine.command | Out-String
+          Write-Host $out
+          if ($out -notmatch 'Opus 5\.5') { throw 'status line did not render the model' }
+
+          # refresh-all flips refreshInterval to 1 and back to 0
+          $job = Start-Job { param($b) & $b "$HOME/.claude/coralline/refresh-all.sh" } -ArgumentList $bash
+          Start-Sleep 2
+          if ((Get-Content $settings -Raw) -notmatch '"refreshInterval":\s*1') { throw 'refresh-all did not set 1' }
+          Wait-Job $job -Timeout 60 | Out-Null
+          if ((Get-Content $settings -Raw) -notmatch '"refreshInterval":\s*0') { throw 'refresh-all did not restore 0' }
+
+          Get-Content .\install.ps1 -Raw | Invoke-Expression   # second run updates
+          Get-Content .\uninstall.ps1 -Raw | Invoke-Expression
+          if ((claude plugin list | Out-String) -match 'buty-statusline@buty-statusline-win') { throw 'plugin not removed' }
+          if (Test-Path "$HOME\.claude\coralline") { throw 'coralline dir not removed' }
+          if ((Get-Content $settings -Raw | ConvertFrom-Json).statusLine) { throw 'statusLine not removed' }
+          if (Get-ScheduledTask -TaskName buty-statusline-wake-redraw -ErrorAction SilentlyContinue) { throw 'task not removed' }
+          if (-not (Test-Path "$HOME\.claude\coralline.conf")) { throw 'config should be kept' }
+
+      - name: Existing statusLine goes into a shared wrapper (install from file)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bash = "$env:ProgramFiles\Git\bin\bash.exe"
+          $settings = "$HOME\.claude\settings.json"
+          Set-Content $settings '{"statusLine":{"type":"command","command":"echo other-tool"}}'
+          .\install.ps1
+          $s = Get-Content $settings -Raw | ConvertFrom-Json
+          if ($s.statusLine.command -notmatch 'statusline-wrapper.sh') { throw 'wrapper not used' }
+          $out = '{"model":{"display_name":"Opus 5.5"}}' | & $bash -c $s.statusLine.command | Out-String
+          Write-Host $out
+          if ($out -notmatch 'Opus 5\.5' -or $out -notmatch 'other-tool') { throw 'wrapper did not render both rows' }
+          .\uninstall.ps1
+          $s = Get-Content $settings -Raw | ConvertFrom-Json
+          if ($s.statusLine.command -notmatch 'statusline-wrapper.sh') { throw 'wrapper with another tool should stay' }
+          $w = Get-Content "$HOME\.claude\statusline-wrapper.sh" -Raw
+          if ($w -match 'coralline' -or $w -notmatch 'other-tool') { throw "wrapper not cleaned:`n$w" }

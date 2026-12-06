@@ -1,0 +1,8 @@
+{
+  "name": "buty-statusline",
+  "version": "1.2.0",
+  "description": "coralline 狀態列（含本機修改與個人設定）的 Windows 版：開 session 時把程式同步到 ~/.claude/coralline/",
+  "author": {
+    "name": "ayii"
+  }
+}

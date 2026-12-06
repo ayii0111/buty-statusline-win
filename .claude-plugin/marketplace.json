@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "buty-statusline-win",
+  "description": "Windows 版 buty-statusline",
+  "owner": {
+    "name": "ayii"
+  },
+  "plugins": [
+    {
+      "name": "buty-statusline",
+      "description": "coralline 狀態列（含本機修改與個人設定）的 Windows 版",
+      "author": {
+        "name": "ayii"
+      },
+      "category": "productivity",
+      "source": "./"
+    }
+  ]
+}
