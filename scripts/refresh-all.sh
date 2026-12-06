@@ -45,14 +45,21 @@ else
   now() { NOW=$(date +%s); }
 fi
 
-# 把 refreshInterval 改成 $1；欄位不存在或值相同就不動
+# 把 refreshInterval 改成 $1；值相同就不動
+# 欄位不存在時（claude plugin install 等指令改寫 settings.json 會把值為 0 的 refreshInterval 拿掉，
+# 實測），在 "statusLine": { 後面補上；沒有 statusLine 或寫法認不出來就不動
 # 用 sed 而不用 bash 的字串取代：/bin/bash 3.2 對 50 KB 的設定檔做取代要跑超過 1 分鐘（11/12 實測）
 set_interval() {
-  local re='"refreshInterval"[[:space:]]*:[[:space:]]*' tmp
-  grep -Eq "$re[0-9.]+" "$SETTINGS" || return 0
-  grep -Eq "$re$1([^0-9.]|\$)" "$SETTINGS" && return 0
+  local re='"refreshInterval"[[:space:]]*:[[:space:]]*' sl='"statusLine"[[:space:]]*:[[:space:]]*\{' expr tmp
+  if grep -Eq "$re[0-9.]+" "$SETTINGS"; then
+    grep -Eq "$re$1([^0-9.]|\$)" "$SETTINGS" && return 0
+    expr="s/($re)[0-9.]+/\\1$1/"
+  else
+    grep -Eq "$sl" "$SETTINGS" || return 0
+    expr="s/($sl)/\\1\"refreshInterval\": $1, /"
+  fi
   tmp=$(mktemp "$SETTINGS.XXXXXX") || return 0
-  sed -E "s/($re)[0-9.]+/\\1$1/" "$SETTINGS" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SETTINGS" || rm -f "$tmp"
+  sed -E "$expr" "$SETTINGS" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SETTINGS" || rm -f "$tmp"
 }
 
 now; printf '%s\n' "$NOW" > "$STAMP"
