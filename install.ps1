@@ -78,10 +78,23 @@
         Write-Warning "[$Plugin] the macOS version is also installed; remove it: claude plugin uninstall $Plugin@$MacMarket"
     }
 
+    # The version just installed: the installPath Claude Code recorded. The cache can still hold
+    # an older version that a running session uses, and its folder may be the most recently
+    # written one, so the folder times cannot tell which is current.
     $cache = Join-Path $ClaudeDir "plugins\cache\$Market\$Plugin"
-    $root = Get-ChildItem -LiteralPath $cache -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'scripts\setup.sh') } |
-        Sort-Object LastWriteTime | Select-Object -Last 1
+    $root = $null
+    try {
+        $installed = Get-Content -LiteralPath (Join-Path $ClaudeDir 'plugins\installed_plugins.json') -Raw | ConvertFrom-Json
+        $entry = @($installed.plugins."$Plugin@$Market") | Where-Object { $_.scope -eq 'user' } | Select-Object -First 1
+        if ($entry -and (Test-Path -LiteralPath (Join-Path $entry.installPath 'scripts\setup.sh'))) { $root = Get-Item -LiteralPath $entry.installPath }
+    } catch { }
+    if (-not $root) {
+        # Fallback: the highest version folder.
+        $root = Get-ChildItem -LiteralPath $cache -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'scripts\setup.sh') } |
+            Sort-Object { $v = $null; if ([version]::TryParse($_.Name, [ref]$v)) { $v } else { [version]'0.0' } }, LastWriteTime |
+            Select-Object -Last 1
+    }
     if (-not $root) { throw "[$Plugin] installed plugin not found under $cache" }
 
     # ---- 2. jq ----
