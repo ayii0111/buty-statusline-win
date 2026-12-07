@@ -109,9 +109,11 @@ WRAPPER_HEAD
       ;;
   esac
 
-  # refreshInterval 固定為 0（事件驅動）；必須存在，refresh-all.sh 是用字串取代改這個數字
-  jq_settings --arg cmd "$new_cmd" '.statusLine = ((.statusLine // {}) + { type: "command", command: $cmd, refreshInterval: 0 })'
-  echo "  + statusLine: $new_cmd (refreshInterval 0)"
+  # refreshInterval 預設為 0（事件驅動）；必須存在，refresh-all.sh 是用字串取代改這個數字。
+  # 使用者已設成大於 0 的值（例如 1，讓 model-call 的讀秒每秒跳）就保留，refresh-all.sh 那時也不會動它
+  jq_settings --arg cmd "$new_cmd" '.statusLine = ((.statusLine // {}) + { type: "command", command: $cmd,
+    refreshInterval: (.statusLine.refreshInterval | if type == "number" and . > 0 then . else 0 end) })'
+  echo "  + statusLine: $new_cmd (refreshInterval $(jq -r '.statusLine.refreshInterval' "$SETTINGS" | tr -d '\r'))"
 }
 
 do_uninstall() {

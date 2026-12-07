@@ -62,6 +62,14 @@ set_interval() {
   sed -E "$expr" "$SETTINGS" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SETTINGS" || rm -f "$tmp"
 }
 
+# 使用者自己把 refreshInterval 設成大於 0（例如 1，讓 model-call 的讀秒每秒跳）時，
+# 每個 session 本來就會定時重繪，不需要觸發，也不能在結束時改回 0。
+# 沒有鎖才算使用者的設定：有鎖時這個 1 是另一支 refresh-all 暫時改的，照常延長它的等待。
+if [ ! -d "$LOCK" ] &&
+   grep -Eq '"refreshInterval"[[:space:]]*:[[:space:]]*0*[1-9][0-9.]*|"refreshInterval"[[:space:]]*:[[:space:]]*0\.[0-9]*[1-9]' "$SETTINGS"; then
+  exit 0
+fi
+
 now; printf '%s\n' "$NOW" > "$STAMP"
 
 if ! mkdir "$LOCK" 2>/dev/null; then
